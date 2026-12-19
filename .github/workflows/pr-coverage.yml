@@ -18,6 +18,10 @@ on:
       - "spec/**"
       - "shard.yml"
       - "shard.lock"
+
+permissions:
+  contents: read
+
 env:
   CRYSTAL_VERSION: "1.21.0"
 
@@ -26,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
 
       - uses: crystal-lang/install-crystal@cdf26dcd488490c9939e9d4d62cab169c9e4f20d # v1.8.2
         with:

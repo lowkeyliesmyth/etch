@@ -17,10 +17,7 @@ on:
         type: string
         required: true
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 env:
   CRYSTAL_VERSION: "1.21.0"
@@ -29,12 +26,17 @@ jobs:
   docs:
     name: Build and publish API docs
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write # Publish the Pages deployment.
+      id-token: write # Authenticate the deployment with OIDC.
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
+          persist-credentials: false
           # A blank ref makes checkout fall back to the dispatching ref.
           ref: ${{ inputs.ref }}
 

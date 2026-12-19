@@ -41,9 +41,9 @@ tasks:
       - zizmor .
 
   actionlint:fix:
-    desc: Analyze and fix GHA workflows
+    desc: Analyze GHA workflows and apply safe fixes
     cmds:
-      - zizmor . --fix=all
+      - zizmor . --fix=safe
 
   example:
     desc: Run one example consumer (task example -- <name>)
