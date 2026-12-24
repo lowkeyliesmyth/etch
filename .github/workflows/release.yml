@@ -13,13 +13,17 @@ on:
           - alpha
           - beta
           - rc
-      shame:
-        description: "Force a SHAME bump"
-        type: boolean
-        required: false
-        default: false
+      release_type:
+        description: "PrideVer release type"
+        type: choice
+        required: true
+        default: "DEFAULT"
+        options:
+          - PROUD
+          - DEFAULT
+          - SHAME
       dry_run:
-        description: "Dry run (no push, no release)"
+        description: "Preview the target version and release notes without publishing"
         type: boolean
         required: false
         default: false
@@ -65,32 +69,45 @@ jobs:
           python-version: "3.12"
 
       - name: Install commitizen
-        run: pip install commitizen
+        run: pip install 'commitizen==4.20.1'
 
       - name: Bump version, tag, and capture release notes
         id: cz
         env:
           PRERELEASE: ${{ inputs.prerelease }}
-          DRY_RUN: ${{ inputs.dry_run }}
-          SHAME: ${{ inputs.shame }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
         run: |
-          flags=()
-          if [ "$PRERELEASE" != "none" ]; then
-            flags+=(--prerelease "$PRERELEASE")
+          ARGS=(--yes --changelog)
+          if [[ "$PRERELEASE" != none ]]; then
+            ARGS+=(--prerelease "$PRERELEASE")
           fi
-          if [ "$SHAME" = "true" ]; then
-            flags+=(--increment PATCH)
-          fi
-          if [ "$DRY_RUN" = "true" ]; then
-            flags+=(--dry-run)
-          fi
-          cz bump --yes --changelog --changelog-to-stdout "${flags[@]}" > release_notes.md
+          case "$RELEASE_TYPE" in
+            PROUD) ARGS+=(--increment MAJOR) ;;
+            DEFAULT) ARGS+=(--increment MINOR) ;;
+            SHAME) ARGS+=(--increment PATCH --allow-no-commit) ;;
+            *)
+              echo "::error::Expected release type PROUD, DEFAULT, or SHAME"
+              exit 1
+              ;;
+          esac
 
-          # In dry-run mode, no tag is created, so derive the *would-be* version from cz output
-          NEW_VERSION=$(cz version --project)
-          echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
-          # shards only recognises release tags matching /^v\d/, so .cz.toml uses tag_format "v$version". cz reports the bare version, so re-add the prefix here to match the tag cz actually created.
-          echo "tag=v$NEW_VERSION" >> "$GITHUB_OUTPUT"
+          # Bump locally even on dry runs so the preview uses the same version and notes as publishing.
+          cz bump "${ARGS[@]}"
+          VERSION="$(cz version --project)"
+          TAG="v$VERSION"
+          # Commitizen's stdout mode fails for a SHAME bump with no new commits.
+          awk -v tag="$TAG" '
+            /^## / { if (found) exit; found = $2 == tag }
+            found { print }
+          ' CHANGELOG.md > release_notes.md
+          if [[ ! -s release_notes.md ]]; then
+            echo "::error::No changelog entry found for $TAG"
+            exit 1
+          fi
+          {
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Verify version alignment
         run: |
@@ -100,6 +117,18 @@ jobs:
             echo "::error::cz version ($CZ_VERSION) does not match shard.yml ($SHARD_VERSION)"
             exit 1
           fi
+
+      - name: Show dry-run release preview
+        if: inputs.dry_run == true
+        env:
+          VERSION: ${{ steps.cz.outputs.version }}
+          TAG: ${{ steps.cz.outputs.tag }}
+        run: |
+          {
+            printf '## Release preview: `%s`\n\n' "$VERSION"
+            printf 'Target tag: `%s`\n\n' "$TAG"
+            cat release_notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Push commit and tag
         if: inputs.dry_run != true
